@@ -1,23 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
-name = "restaurant-orders"
+name = "restaurant-orders-lab04"
 version = "0.1.0"
-description = "Lab 04 Variant 11: Restaurant Order Tracking System"
-requires-python = ">=3.10"
+description = "Restaurant order tracking system - Lab 04 Variant 11"
+requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
 dev = [
+    "mypy>=1.10",
     "pytest>=8.0",
-    "mypy>=1.8",
 ]
 
-[tool.mypy]
-python_version = "3.11"
-mypy_path = "src"
-strict = true
-warn_return_any = true
-warn_unused_configs = true
+[tool.setuptools.packages.find]
+where = ["src"]
 
-[tool.pytest.ini_options]
-pythonpath = ["src"]
-testpaths = ["tests"]
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+explicit_package_bases = true
+strict = true
+warn_unused_ignores = true
+warn_return_any = true

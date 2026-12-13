@@ -1,117 +1,126 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Generic, TypeVar
 
-from .exceptions import DishNotFoundError, PaymentFailedError
 from .models import Dish, Menu, Order
-from .protocols import NotificationProtocol, OrderSummaryDict, PaymentProtocol
+from .protocols import (
+    BasePricingPolicy,
+    NotificationProtocol,
+    PaymentProtocol,
+    StandardPricingPolicy,
+)
 from .repositories import InMemoryRepository
-
-ServiceEntityT = TypeVar("ServiceEntityT")
-
-
-class GenericCrudService(Generic[ServiceEntityT]):
-    """Generic-сервіс поверх репозиторію."""
-
-    def __init__(self, repo: InMemoryRepository[ServiceEntityT]) -> None:  # type: ignore[type-var]
-        self._repo = repo
+from .value_objects import Money
 
 
 @dataclass
-class CardPaymentStrategy:
-    """Стратегія оплати банківською карткою."""
+class CardPaymentAdapter:
+    """Реалізація PaymentProtocol для безготівкової оплати."""
 
-    provider_name: str = "MonobankAcquiring"
+    provider: str = "CardTerminal"
 
-    def pay(self, order_id: str, amount: float) -> bool:
-        return amount > 0 and bool(order_id)
-
-
-@dataclass
-class CashPaymentStrategy:
-    """Стратегія оплати готівкою."""
-
-    def pay(self, order_id: str, amount: float) -> bool:
-        return amount > 0 and bool(order_id)
+    def pay(self, order_id: int, amount: Money) -> bool:
+        return amount.amount > 0 and order_id > 0
 
 
 @dataclass
-class ConsoleNotificationStrategy:
-    """Стратегія сповіщень у консоль."""
+class CashPaymentAdapter:
+    """Реалізація PaymentProtocol для оплати готівкою."""
 
-    prefix: str = "[NOTIFY]"
+    def pay(self, order_id: int, amount: Money) -> bool:
+        return amount.amount > 0 and order_id > 0
+
+
+@dataclass
+class ConsoleNotifier:
+    """Реалізація NotificationProtocol для виводу сповіщень у консоль."""
+
+    channel: str = "CONSOLE"
 
     def notify(self, recipient: str, message: str) -> None:
-        print(f"{self.prefix} -> {recipient}: {message}")
+        print(f"[{self.channel}] -> {recipient}: {message}")
 
 
 class RestaurantService:
-    """Основний сервіс обліку замовлень ресторану."""
+    """Application service для управління замовленнями ресторану."""
 
     def __init__(
         self,
         menu: Menu,
-        order_repo: InMemoryRepository[Order],
-        payment_strategy: PaymentProtocol,
-        notification_strategy: NotificationProtocol,
+        order_repository: InMemoryRepository[Order],
+        payment_gateway: PaymentProtocol,
+        notifier: NotificationProtocol,
+        pricing_policy: BasePricingPolicy | None = None,
     ) -> None:
         self._menu = menu
-        self._orders = order_repo
-        self._payment = payment_strategy
-        self._notifier = notification_strategy
+        self._orders = order_repository
+        self._payment = payment_gateway
+        self._notifier = notifier
+        self._pricing_policy: BasePricingPolicy = pricing_policy or StandardPricingPolicy()
 
-    def create_order(self, order_id: str, customer: str) -> Order:
-        order = Order(id=order_id, customer=customer)
+    def create_order(self, order_id: int, customer_name: str) -> Order:
+        if not customer_name.strip():
+            raise ValueError("Ім'я клієнта не може бути порожнім.")
+        order = Order(id=order_id, customer_name=customer_name)
         self._orders.add(order)
-        self._notifier.notify(customer, f"Створено замовлення #{order_id}.")
+        self._notifier.notify(customer_name, f"Створено замовлення #{order_id}.")
         return order
 
-    def add_dish_to_order(self, order_id: str, dish_id: str, quantity: int = 1) -> Order:
+    def add_dish_to_order(self, order_id: int, dish_id: int, quantity: int = 1) -> Order:
         order = self._orders.get(order_id)
+        if order is None:
+            raise KeyError(f"Замовлення #{order_id} не знайдено.")
         dish = self._menu.get_dish(dish_id)
         order.add_dish(dish, quantity=quantity)
         return order
 
-    def calculate_order_total(self, order_id: str) -> float:
+    def calculate_order_total(self, order_id: int) -> Money:
         order = self._orders.get(order_id)
-        return order.total_amount()
+        if order is None:
+            raise KeyError(f"Замовлення #{order_id} не знайдено.")
+        raw_total = order.total_amount()
+        return self._pricing_policy.calculate_total(raw_total)
 
-    def most_expensive_dish(self, order_id: str | None = None) -> Dish:
-        if order_id is not None:
-            return self._orders.get(order_id).most_expensive_dish()
-        return self._menu.most_expensive_dish()
+    def most_expensive_dish(self, order_id: int | None = None) -> Dish:
+        if order_id is None:
+            return self._menu.most_expensive_dish()
+        order = self._orders.get(order_id)
+        if order is None:
+            raise KeyError(f"Замовлення #{order_id} не знайдено.")
+        return order.most_expensive_dish()
 
-    def average_order_value(self) -> float:
+    def average_order_value(self) -> Money:
         orders = self._orders.list_all()
         if not orders:
-            return 0.0
-        totals = [order.total_amount() for order in orders]
-        return round(sum(totals) / len(totals), 2)
-
-    def checkout_order(self, order_id: str) -> bool:
-        order = self._orders.get(order_id)
-        amount = order.total_amount()
-        success = self._payment.pay(order.id, amount)
-        if not success:
-            raise PaymentFailedError(f"Не вдалося провести оплату для замовлення '{order.id}'.")
-        order.is_paid = True
-        self._notifier.notify(order.customer, f"Замовлення #{order.id} оплачено ({amount:.2f} грн).")
-        return True
-
-    def get_order_summary(self, order_id: str) -> OrderSummaryDict:
-        order = self._orders.get(order_id)
-        return OrderSummaryDict(
-            order_id=order.id,
-            customer=order.customer,
-            items_count=len(order.items),
-            total_amount=order.total_amount(),
-            is_paid=order.is_paid,
+            return Money(amount=0.0, currency="UAH")
+        currency = orders[0].total_amount().currency
+        total_sum = Money(amount=0.0, currency=currency)
+        for order in orders:
+            total_sum = total_sum + self._pricing_policy.calculate_total(order.total_amount())
+        return Money(
+            amount=round(total_sum.amount / len(orders), 2),
+            currency=currency,
         )
+
+    def checkout_order(self, order_id: int) -> bool:
+        order = self._orders.get(order_id)
+        if order is None:
+            raise KeyError(f"Замовлення #{order_id} не знайдено.")
+        amount_to_pay = self.calculate_order_total(order_id)
+        paid = self._payment.pay(order.id, amount_to_pay)
+        if not paid:
+            raise RuntimeError(f"Оплата замовлення #{order.id} не пройшла.")
+        order.mark_paid()
+        self._notifier.notify(
+            order.customer_name,
+            f"Замовлення #{order.id} оплачено на суму {amount_to_pay}.",
+        )
+        return True
 
 
 class DIContainer:
-    """Простий ручний Dependency Injection контейнер."""
+    """Простий контейнер впровадження залежностей (singleton та transient)."""
 
     def __init__(self) -> None:
         self._factories: dict[str, Callable[[DIContainer], object]] = {}
@@ -126,7 +135,7 @@ class DIContainer:
 
     def resolve(self, key: str) -> object:
         if key not in self._factories:
-            raise DishNotFoundError(f"Залежність '{key}' не зареєстрована в DI-контейнері.")
+            raise KeyError(f"Залежність '{key}' не зареєстрована.")
         if key in self._singletons:
             if self._singletons[key] is None:
                 self._singletons[key] = self._factories[key](self)

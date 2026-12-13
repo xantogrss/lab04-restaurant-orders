@@ -1,49 +1,51 @@
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
-from typing import Protocol, TypedDict, runtime_checkable
+from typing import Protocol, runtime_checkable
+
+from .value_objects import Money
 
 
-class OrderSummaryDict(TypedDict):
-    """Структурований словник (TypedDict) для зведення про замовлення."""
-
-    order_id: str
-    customer: str
-    items_count: int
-    total_amount: float
-    is_paid: bool
-
-
-class BaseReceiptFormatter(ABC):
-    """Абстрактний базовий клас (ABC) для форматування чека замовлення."""
+class BasePricingPolicy(ABC):
+    """Абстрактний базовий клас (ABC) для політики розрахунку суми замовлення."""
 
     @abstractmethod
-    def format_receipt(self, summary: OrderSummaryDict) -> str:
-        """Повертає текстове представлення чека."""
+    def calculate_total(self, base_amount: Money) -> Money:
+        """Обчислює підсумкову суму з урахуванням політики."""
 
 
-class PlainTextReceiptFormatter(BaseReceiptFormatter):
-    """Конкретна реалізація форматера чека."""
+class StandardPricingPolicy(BasePricingPolicy):
+    """Стандартна політика ціноутворення без змін."""
 
-    def format_receipt(self, summary: OrderSummaryDict) -> str:
-        status = "ОПЛАЧЕНО" if summary["is_paid"] else "ОЧІКУЄ ОПЛАТИ"
-        return (
-            f"Чек #{summary['order_id']} | Клієнт: {summary['customer']} | "
-            f"Позицій: {summary['items_count']} | Сума: {summary['total_amount']:.2f} грн | {status}"
+    def calculate_total(self, base_amount: Money) -> Money:
+        return base_amount
+
+
+class DiscountPricingPolicy(BasePricingPolicy):
+    """Політика знижки у відсотках (наслідування від ABC)."""
+
+    def __init__(self, discount_percent: float) -> None:
+        if not (0.0 <= discount_percent < 100.0):
+            raise ValueError("Відсоток знижки має бути в межах [0, 100).")
+        self._discount_percent = discount_percent
+
+    def calculate_total(self, base_amount: Money) -> Money:
+        factor = 1.0 - (self._discount_percent / 100.0)
+        return Money(
+            amount=round(base_amount.amount * factor, 2),
+            currency=base_amount.currency,
         )
 
 
 @runtime_checkable
 class PaymentProtocol(Protocol):
-    """Контракт для платіжних провайдерів / стратегій оплати."""
+    """Протокол оплати замовлення."""
 
-    def pay(self, order_id: str, amount: float) -> bool:
-        """Виконує оплату замовлення на вказану суму."""
-        ...
+    def pay(self, order_id: int, amount: Money) -> bool: ...
 
 
 @runtime_checkable
 class NotificationProtocol(Protocol):
-    """Контракт для сервісів сповіщень (клієнт, кухня, лог тощо)."""
+    """Протокол надсилання сповіщень."""
 
-    def notify(self, recipient: str, message: str) -> None:
-        """Надсилає повідомлення отримувачу."""
-        ...
+    def notify(self, recipient: str, message: str) -> None: ...
