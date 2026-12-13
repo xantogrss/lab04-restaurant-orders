@@ -5,7 +5,7 @@ from typing import Callable, Generic, TypeVar
 
 from .exceptions import DishNotFoundError, PaymentFailedError
 from .models import Dish, Menu, Order
-from .protocols import NotificationProtocol, PaymentProtocol
+from .protocols import NotificationProtocol, OrderSummaryDict, PaymentProtocol
 from .repositories import InMemoryRepository
 
 ServiceEntityT = TypeVar("ServiceEntityT")
@@ -99,6 +99,16 @@ class RestaurantService:
         self._notifier.notify(order.customer, f"Замовлення #{order.id} оплачено ({amount:.2f} грн).")
         return True
 
+    def get_order_summary(self, order_id: str) -> OrderSummaryDict:
+        order = self._orders.get(order_id)
+        return OrderSummaryDict(
+            order_id=order.id,
+            customer=order.customer,
+            items_count=len(order.items),
+            total_amount=order.total_amount(),
+            is_paid=order.is_paid,
+        )
+
 
 class DIContainer:
     """Простий ручний Dependency Injection контейнер."""
@@ -122,14 +132,3 @@ class DIContainer:
                 self._singletons[key] = self._factories[key](self)
             return self._singletons[key]
         return self._factories[key](self)
-    def get_order_summary(self, order_id: str) -> "OrderSummaryDict":
-        from .protocols import OrderSummaryDict
-
-        order = self._orders.get(order_id)
-        return OrderSummaryDict(
-            order_id=order.id,
-            customer=order.customer,
-            items_count=len(order.items),
-            total_amount=order.total_amount(),
-            is_paid=order.is_paid,
-        )
