@@ -122,3 +122,14 @@ class DIContainer:
                 self._singletons[key] = self._factories[key](self)
             return self._singletons[key]
         return self._factories[key](self)
+    def get_order_summary(self, order_id: str) -> "OrderSummaryDict":
+        from .protocols import OrderSummaryDict
+
+        order = self._orders.get(order_id)
+        return OrderSummaryDict(
+            order_id=order.id,
+            customer=order.customer,
+            items_count=len(order.items),
+            total_amount=order.total_amount(),
+            is_paid=order.is_paid,
+        )
