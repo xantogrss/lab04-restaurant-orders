@@ -12,7 +12,7 @@ NumericT = TypeVar("NumericT", int, float)
 
 
 def double_value(value: NumericT) -> NumericT:
-    return value * 2  # type: ignore[return-value]
+    return value * 2
 
 
 class RepositoryProtocol(Protocol[EntityT]):

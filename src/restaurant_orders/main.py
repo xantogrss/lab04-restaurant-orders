@@ -62,7 +62,7 @@ def main() -> None:
     print("Найдорожча страва в #101:", service.most_expensive_dish(101))
     print("Середня вартість замовлення:", service.average_order_value())
     print("Кількість позицій у #101:", len(order1))
-    print("Страва #3 у #101:", 3 in order1)
+    print("Страва #3 у #101:", 3 in order1.items)
 
     merged = order1 + order2
     print("Об'єднане замовлення позицій:", len(merged))
