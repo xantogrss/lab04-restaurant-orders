@@ -1,0 +1,8 @@
+Metadata-Version: 2.4
+Name: restaurant-orders
+Version: 0.1.0
+Summary: Lab 04 Variant 11: Restaurant Order Tracking System
+Requires-Python: >=3.10
+Provides-Extra: dev
+Requires-Dist: pytest>=8.0; extra == "dev"
+Requires-Dist: mypy>=1.8; extra == "dev"
